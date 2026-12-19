@@ -348,8 +348,9 @@ public final class NativeDrawerHooks {
      * Apps uninstalled while in our folders leave them: a folder left with one app gives its place
      * to it, one left with none goes ({@link DrawerArrange#forget}). Kept, the folder showed fewer
      * apps than it held - one, which ZUI will not open, or none, an empty cell. Only apps of the
-     * tablet's own user that ZUI's app store does not have are asked about, and only the package
-     * manager's word that the package is not installed counts: one missing for a moment stays.
+     * tablet's own user that ZUI's app store does not have are asked about, and only ZUX Home's
+     * own word that the app is uninstalled counts ({@link #installed}): one missing for a moment -
+     * on adopted storage still loading after a boot - stays.
      */
     private static boolean forgetUninstalled(Context ctx, DrawerStore store, Set<String> filed,
             Set<String> inStore) {
@@ -368,18 +369,14 @@ public final class NativeDrawerHooks {
         return removed > 0;
     }
 
-    /** Whether the app of a key is still installed; true for what cannot be told. */
-    private static boolean installed(Context ctx, String key) {
+    /**
+     * Whether the app of a key is still installed, by ZUX Home's own rule
+     * ({@link AppsRepo#goneForGood}); true for what cannot be told.
+     */
+    static boolean installed(Context ctx, String key) {
         Item app = key.endsWith("#0") ? DrawerArrange.appOf(key, null) : null;
-        if (app == null) {
-            return true;
-        }
-        try {
-            ctx.getPackageManager().getApplicationInfo(app.pkg, 0);
-            return true;
-        } catch (android.content.pm.PackageManager.NameNotFoundException uninstalled) {
-            return false;
-        }
+        return app == null
+                || !AppsRepo.goneForGood(ctx, app.pkg, android.os.Process.myUserHandle());
     }
 
     /**

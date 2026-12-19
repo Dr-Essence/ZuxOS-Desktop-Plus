@@ -35,24 +35,30 @@ public final class ZuiFolderCells {
      */
     static void remember(Map<String, Object> filed) {
         if (filed != null) {
+            boolean more = !ZuiFolders.sFiled.keySet().containsAll(filed.keySet());
             ZuiFolders.sFiled = filed;
             Runnable known = sAppsKnown;
-            if (!filed.isEmpty() && sBarWaiting && known != null) {
+            if (more && sBarWaiting && known != null) {
                 sBarWaiting = false;
                 ZuiFolders.MAIN.post(known);
             }
         }
     }
 
-    /** A bar asked for its folders before ZUI's app list was read. */
+    /**
+     * A bar built its folders while ZUI's app store lacked apps of them: before ZUI's app list
+     * was read, or while apps on adopted storage were still loading after a boot.
+     */
     static volatile boolean sBarWaiting;
-    /** Who rebuilds the bar's folders once ZUI's app list is read. */
+    /** Who rebuilds the bar's folders once ZUI's app store has more of their apps. */
     private static volatile Runnable sAppsKnown;
 
     /**
      * Who to tell once ZUI's app list is known, when a bar built its folders before it was: the
      * bar is put up at boot a moment before ZUI builds its drawer's list, which is where our
      * folders' apps come from. Without it, the bar's folders stayed ours for the whole session.
+     * Told again whenever the store gains apps a bar's folders lacked: apps on adopted storage
+     * join it seconds after the rest.
      */
     public static void onAppsKnown(Runnable known) {
         sAppsKnown = known;
@@ -492,9 +498,10 @@ public final class ZuiFolderCells {
     /** ZUI's folder icon for one of our folders in this context, built once per change. */
     private static View iconFor(Context activity, ViewGroup cell, Item folder) throws Exception {
         String content = ZuiFolders.contentOf(folder);
+        int missing = ZuiFolders.missing(folder);
         Map<String, ZuiFolders.Built> mine = ZuiFolders.builtFor(activity);
         ZuiFolders.Built built = mine.get(folder.id);
-        if (built != null && (built.content.equals(content) || ZuiFolders.isOpen(built))) {
+        if (ZuiFolders.shows(built, content, missing)) {
             return built.icon;
         }
         Object info = ZuiFolders.folderInfo(activity, folder);
@@ -517,7 +524,7 @@ public final class ZuiFolderCells {
         icon.setFocusable(true);
         // Aligned as it is laid out, before it is ever drawn at ZUI's home size.
         icon.addOnLayoutChangeListener(ALIGN);
-        mine.put(folder.id, new ZuiFolders.Built(icon, content));
+        mine.put(folder.id, new ZuiFolders.Built(icon, content, missing));
         return icon;
     }
 }

@@ -27,6 +27,7 @@ import android.widget.Toast;
 import com.zuxos.desktopplus.core.Const;
 import com.zuxos.desktopplus.core.L;
 import com.zuxos.desktopplus.core.Ui;
+import com.zuxos.desktopplus.model.AppsRepo;
 import com.zuxos.desktopplus.model.Item;
 
 import java.util.ArrayList;
@@ -146,19 +147,33 @@ public class WidgetHostCtl {
     /**
      * Whether a widget that cannot be shown now is gone for good: its provider is no longer on the
      * device. Not when it is only out of reach for a moment - its app being updated, or the widget
-     * failing once as it was made - which deleted it for good.
+     * failing once as it was made - which deleted it for good; nor while its app is installed with
+     * no code to run, on adopted storage that is not mounted or not loaded yet after a boot or a
+     * restart of the system. ZUI keeps its own widgets then.
      */
     public boolean providerGone(Item item) {
         if (item.pkg == null || item.cls == null) {
             // Saved before the provider was recorded: only the system's word is left.
             return infoFor(item.widgetId) == null;
         }
+        PackageManager pm = mActivity.getPackageManager();
         try {
-            mActivity.getPackageManager().getReceiverInfo(
-                    new android.content.ComponentName(item.pkg, item.cls),
+            pm.getReceiverInfo(new android.content.ComponentName(item.pkg, item.cls),
                     PackageManager.MATCH_DISABLED_COMPONENTS);
             return false;
-        } catch (PackageManager.NameNotFoundException gone) {
+        } catch (PackageManager.NameNotFoundException noProvider) {
+            // Its app there without it, or the app itself gone.
+            return loaded(pm, item.pkg) || AppsRepo.goneForGood(mActivity, item.pkg,
+                    android.os.Process.myUserHandle());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Whether an app's code is on the device now, not only the system's record of it. */
+    private static boolean loaded(PackageManager pm, String pkg) {
+        try {
+            pm.getApplicationInfo(pkg, 0);
             return true;
         } catch (Throwable t) {
             return false;

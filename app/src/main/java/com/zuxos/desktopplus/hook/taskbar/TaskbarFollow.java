@@ -35,6 +35,8 @@ final class TaskbarFollow {
 
     /** Per bar: what was installed where, and what the pieces were last set to. */
     private static final Map<View, State> STATES = new WeakHashMap<>();
+    /** Bars refreshed before they were on their window, waiting for it. */
+    private static final Map<View, Boolean> WAITING = new WeakHashMap<>();
 
     private static Class<?> sInsetsListener;
     private static Method sAddInsets;
@@ -173,6 +175,15 @@ final class TaskbarFollow {
 
     /** On a bar of ours; again whenever the bar is refreshed, which re-installs after a re-attach. */
     static void install(ViewGroup dragLayer) {
+        if (!dragLayer.isAttachedToWindow()) {
+            // Not on its window yet - the launcher's resume refreshes a bar ZUI has only just
+            // added. Until then a view's observer is a stand-in, handed over to the window's on
+            // attach and dead after it: what was added to it could never be taken off, and the
+            // next install doubled it on every frame. Installed as the bar attaches, before its
+            // first frame.
+            whenAttached(dragLayer);
+            return;
+        }
         ViewTreeObserver observer = dragLayer.getViewTreeObserver();
         State state = STATES.get(dragLayer);
         if (state != null && state.observer == observer && observer.isAlive()) {
@@ -225,6 +236,29 @@ final class TaskbarFollow {
         Detached.then(dragLayer, () -> {
             detach(gone);
             STATES.remove(dragLayer, gone);
+        });
+    }
+
+    /** Installs on a bar once it is on its window; once, however often it is asked meanwhile. */
+    private static void whenAttached(ViewGroup dragLayer) {
+        if (WAITING.put(dragLayer, Boolean.TRUE) != null) {
+            return;
+        }
+        dragLayer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                v.removeOnAttachStateChangeListener(this);
+                WAITING.remove(v);
+                try {
+                    install(dragLayer);
+                } catch (Throwable t) {
+                    L.d("taskbar follow: not installed as the bar attached (" + t + ")");
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+            }
         });
     }
 

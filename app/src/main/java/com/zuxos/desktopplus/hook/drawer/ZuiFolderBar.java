@@ -45,11 +45,17 @@ public final class ZuiFolderBar {
                 }
                 return null;
             }
+            int missing = ZuiFolders.missing(folder);
+            if (missing > 0) {
+                // Apps of it ZUI has not got yet - on adopted storage still loading after a boot:
+                // the bar is built again as they come, and this folder with them.
+                ZuiFolderCells.sBarWaiting = true;
+            }
             String content = ZuiFolders.contentOf(folder);
             Map<String, ZuiFolders.Built> mine = ZuiFolders.builtFor(bar);
             ZuiFolders.Built built = mine.get(folder.id);
             View icon;
-            if (built != null && (built.content.equals(content) || ZuiFolders.isOpen(built))) {
+            if (ZuiFolders.shows(built, content, missing)) {
                 icon = built.icon;
             } else {
                 Object info = ZuiFolders.folderInfo(bar, folder);
@@ -60,7 +66,7 @@ public final class ZuiFolderBar {
                         bar.getPackageName());
                 icon = (View) ZuiFolders.sInflate.invoke(null, layout, bar, null, info);
                 icon.getClass().getMethod("setTextVisible", boolean.class).invoke(icon, false);
-                mine.put(folder.id, new ZuiFolders.Built(icon, content));
+                mine.put(folder.id, new ZuiFolders.Built(icon, content, missing));
             }
             if (icon.getParent() instanceof ViewGroup) {
                 ((ViewGroup) icon.getParent()).removeView(icon);

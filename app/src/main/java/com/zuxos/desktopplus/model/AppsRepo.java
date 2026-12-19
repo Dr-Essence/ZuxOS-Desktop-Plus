@@ -4,8 +4,10 @@ import android.app.ActivityOptions;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -150,6 +152,35 @@ public final class AppsRepo {
             return mLauncherApps == null || mLauncherApps.isPackageEnabled(pkg, user);
         } catch (Throwable t) {
             return true;
+        }
+    }
+
+    /**
+     * Whether an app is off the device for good, by ZUX Home's own rule
+     * ({@code ApplicationInfoWrapper}): unknown to the system, or known but no longer installed
+     * for this user and not archived. Asked as ZUI asks, with {@code MATCH_UNINSTALLED_PACKAGES}:
+     * an app on adopted storage that is not mounted, or not loaded yet in the first seconds after
+     * a boot, is known only from the system's package settings, and without the flag it reads as
+     * uninstalled - as does an app a freezer hides. A disabled app is installed. False when it
+     * cannot be told.
+     */
+    public static boolean goneForGood(Context ctx, String pkg, UserHandle user) {
+        try {
+            LauncherApps apps = ctx.getSystemService(LauncherApps.class);
+            if (apps == null) {
+                return false;
+            }
+            ApplicationInfo info = apps.getApplicationInfo(pkg,
+                    PackageManager.MATCH_UNINSTALLED_PACKAGES, user);
+            if ((info.flags & ApplicationInfo.FLAG_INSTALLED) != 0) {
+                return false;
+            }
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM
+                    || !info.isArchived;
+        } catch (PackageManager.NameNotFoundException unknown) {
+            return true;
+        } catch (Throwable t) {
+            return false;
         }
     }
 

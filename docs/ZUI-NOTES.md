@@ -1552,6 +1552,34 @@ device.
   reflection. ZUX Home itself keeps one layout for the monitor's desktop and never asks which
   monitor it is. The probe's display timeline prints each display's id.
 
+## Apps on adopted storage (read 2026-12-19)
+
+- **The system loads them late.** Apps on adopted storage (`/mnt/expand/<uuid>`) are loaded by
+  `StorageEventHelper.loadPrivatePackagesInner` as the volume mounts, around the user's unlock:
+  on 19 Dec, 35 apps from 18:05:59.458 to 18:06:04.059, twenty seconds into the boot, and not at
+  all while installd hung on that storage (06:41-07:51). Until then the package manager has only
+  their settings.
+- **What a lookup sees meanwhile** (`services.jar`). `ComputerEngine.getApplicationInfoInternalBody`
+  answers for a package that is not loaded only with `MATCH_UNINSTALLED_PACKAGES` (or the known or
+  archived flags), through `generateApplicationInfoFromSettings`: an `ApplicationInfo` made from
+  the settings, `FLAG_EXTERNAL_STORAGE` and the volume kept, `FLAG_INSTALLED` added when the app is
+  installed for the user (`PackageInfoUtils.updateApplicationInfo`). Without the flag:
+  NameNotFound. `LauncherAppsService.getApplicationInfo` takes the same path. A hidden package (a
+  freezer's) is also found only with that flag (`PackageUserStateUtils.isAvailable`); a disabled
+  one always is.
+- **ZUX Home's rule** (18.2.0.0375). `ApplicationInfoWrapper.e(ctx, pkg, user)` asks
+  `LauncherApps.getApplicationInfo(pkg, 8192, user)`, 8192 being `MATCH_UNINSTALLED_PACKAGES`. An
+  app is there unless that throws, or `FLAG_INSTALLED` is clear and the app is not archived; the
+  wrapper also gives nothing for a disabled app. `isOnSdCard()` is `FLAG_EXTERNAL_STORAGE`.
+  `WorkspaceItemProcessor` keeps an icon whose app is on such storage, marked unavailable, and
+  before the boot completes (`isSdCardReady`) puts a missing one in `pendingPackages`. `LoaderTask`
+  registers `SdCardAvailableReceiver` once the boot completes; it calls a package that is not
+  enabled unavailable, not removed. Widgets of such apps become ZUI's dummy widgets. ZUI never
+  deletes what an app on that storage owns.
+- **Ours follows it.** `AppsRepo.goneForGood` decides for the drawer's folders
+  (`NativeDrawerHooks.installed`, `ZuiFolders.breakUp`) and the monitor's widgets
+  (`WidgetHostCtl.providerGone`); a disabled app stays, as it always has here.
+
 ## Still to read
 
 - SystemUI's window menus (#10).

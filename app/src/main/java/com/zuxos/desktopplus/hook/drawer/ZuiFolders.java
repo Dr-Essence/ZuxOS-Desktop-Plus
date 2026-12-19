@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import com.zuxos.desktopplus.core.AppCtx;
 import com.zuxos.desktopplus.core.Cfg;
 import com.zuxos.desktopplus.core.Health;
 import com.zuxos.desktopplus.core.L;
@@ -76,10 +77,13 @@ public final class ZuiFolders {
     static final class Built {
         final View icon;
         String content;
+        /** How many of the folder's apps ZUI's app store lacked when the icon was built. */
+        final int missing;
 
-        Built(View icon, String content) {
+        Built(View icon, String content, int missing) {
             this.icon = icon;
             this.content = content;
+            this.missing = missing;
         }
     }
 
@@ -90,6 +94,29 @@ public final class ZuiFolders {
             out.append('|').append(child.key());
         }
         return out.toString();
+    }
+
+    /**
+     * How many of a folder's apps ZUI's app store does not have, which its ZUI icon is built
+     * without: apps on adopted storage join the store seconds after a boot, after the rest.
+     */
+    static int missing(Item folder) {
+        int missing = 0;
+        for (Item child : folder.children) {
+            if (!sFiled.containsKey(child.key())) {
+                missing++;
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * Whether a folder's ZUI icon, as built, still shows it: the same name and apps, and none of
+     * them come into ZUI's app store since it was built without them. One open stays as it is.
+     */
+    static boolean shows(Built built, String content, int missing) {
+        return built != null && ((built.content.equals(content) && missing >= built.missing)
+                || isOpen(built));
     }
 
     /** Per ZUI context (ZUX Home's, the taskbar drawer's): its folders by our folder id. */
@@ -326,10 +353,11 @@ public final class ZuiFolders {
 
     /**
      * Our folder behind a folder ZUI dissolved, broken into its apps where it still is one - and
-     * only when ZUI's folder shows all the apps of ours ZUI has ({@code zuiHas}): with fewer, an
-     * app of it is out on a drag, which ends by showing the folder whole again
-     * ({@link DrawerSession}). An app taken out of a folder of two and let go on it again broke the
-     * folder that still held both.
+     * only when ZUI's folder shows every app of ours still installed ({@code zuiHas}): with fewer,
+     * an app of it is out on a drag, which ends by showing the folder whole again
+     * ({@link DrawerSession}), or is not in ZUI's app store yet - on adopted storage still loading
+     * after a boot - and joins the folder once it is. An app taken out of a folder of two and let
+     * go on it again broke the folder that still held both.
      */
     private static void breakUp(int id, int zuiHas) {
         Item folder = ZuiFolderModel.folderOfId(id);
@@ -337,16 +365,18 @@ public final class ZuiFolders {
             return;
         }
         String key = folder.key();
+        Context ctx = AppCtx.get();
         int known = 0;
         for (Item child : folder.children) {
-            if (sFiled.containsKey(child.key())) {
+            if (sFiled.containsKey(child.key())
+                    || (ctx != null && NativeDrawerHooks.installed(ctx, child.key()))) {
                 known++;
             }
         }
         if (zuiHas < known) {
             if (L.once("ZuiFolders.kept " + key)) {
                 L.i("zui folders: " + folder.label + " kept - ZUI's folder shows " + zuiHas
-                        + " of its " + known + " apps while one is dragged");
+                        + " of its " + known + " apps, one dragged or not loaded yet");
             }
             return;
         }
