@@ -61,6 +61,46 @@ public final class Storage {
         }
     }
 
+    /** How long the newest daily copy of a layout stands before the next is taken. */
+    private static final long DAY_MS = 24L * 60 * 60 * 1000;
+
+    /**
+     * The last three days of a layout kept beside it, {@code <name>.1} the newest to
+     * {@code <name>.3}, at most one new copy a day: a layout changed wrongly - by a bug, at a boot
+     * - can still be put back by hand from a day before. Taken on the write thread, so after any
+     * write already queued and never of a half-written file.
+     */
+    public static void keepDaily(File f) {
+        try {
+            IO.execute(() -> {
+                try {
+                    File dir = f.getParentFile();
+                    File newest = new File(dir, f.getName() + ".1");
+                    long age = System.currentTimeMillis() - newest.lastModified();
+                    if (!f.isFile() || age < DAY_MS) {
+                        return;
+                    }
+                    String content = read(f);
+                    if (content == null || content.isEmpty()) {
+                        return;
+                    }
+                    for (int i = 2; i >= 1; i--) {
+                        File from = new File(dir, f.getName() + "." + i);
+                        File to = new File(dir, f.getName() + "." + (i + 1));
+                        if (from.isFile() && !from.renameTo(to)) {
+                            L.d("storage: " + from.getName() + " not moved on");
+                        }
+                    }
+                    writeNow(newest, content);
+                } catch (Throwable t) {
+                    L.d("storage: no daily copy of " + f.getName() + " (" + t + ")");
+                }
+            });
+        } catch (Throwable t) {
+            // The write thread is gone with the process: no copy this time.
+        }
+    }
+
     /**
      * Waits, briefly, for every write already queued - before the process ends on purpose, so a
      * change made a moment before is not lost with it.

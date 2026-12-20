@@ -332,7 +332,7 @@ public final class ZuiFolderModel {
                 // From ZUI's app store as our folders' apps are: the drawer's own list leaves the
                 // apps in folders out, so once filed they were not found and not shown until the
                 // drawer was opened again.
-                Object entry = ZuiFolders.sFiled.get(app.key());
+                Object entry = ZuiFolders.sStore.get(app.key());
                 Object made = entry == null ? null : entry.getClass()
                         .getMethod("makeWorkspaceItem", Context.class).invoke(entry, ctx);
                 Item child = null;

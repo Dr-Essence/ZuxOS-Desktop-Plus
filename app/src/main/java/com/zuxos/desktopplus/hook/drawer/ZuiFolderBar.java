@@ -37,7 +37,7 @@ public final class ZuiFolderBar {
                 return null;
             }
             Context bar = (Context) activity;
-            if (ZuiFolders.sFiled.isEmpty()) {
+            if (ZuiFolders.sStore.isEmpty()) {
                 // ZUI has not read its app list yet: this bar is rebuilt once it has.
                 if (!ZuiFolderCells.sBarWaiting) {
                     ZuiFolderCells.sBarWaiting = true;

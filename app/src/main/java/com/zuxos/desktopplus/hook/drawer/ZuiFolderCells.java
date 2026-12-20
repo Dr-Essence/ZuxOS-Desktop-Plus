@@ -30,13 +30,13 @@ public final class ZuiFolderCells {
     }
 
     /**
-     * ZUI's entries for the apps in our folders, from its app store; null when the store could
-     * not be read, which keeps the ones last seen.
+     * ZUI's entries for every app in its app store, by our key; null when the store could not be
+     * read, which keeps the ones last seen.
      */
-    static void remember(Map<String, Object> filed) {
-        if (filed != null) {
-            boolean more = !ZuiFolders.sFiled.keySet().containsAll(filed.keySet());
-            ZuiFolders.sFiled = filed;
+    static void remember(Map<String, Object> store) {
+        if (store != null) {
+            boolean more = !ZuiFolders.sStore.keySet().containsAll(store.keySet());
+            ZuiFolders.sStore = store;
             Runnable known = sAppsKnown;
             if (more && sBarWaiting && known != null) {
                 sBarWaiting = false;
@@ -62,6 +62,14 @@ public final class ZuiFolderCells {
      */
     public static void onAppsKnown(Runnable known) {
         sAppsKnown = known;
+    }
+
+    /** The bars' folders built again: the drawer's folders they show have changed. */
+    static void barsAgain() {
+        Runnable known = sAppsKnown;
+        if (known != null) {
+            ZuiFolders.MAIN.post(known);
+        }
     }
 
     /**

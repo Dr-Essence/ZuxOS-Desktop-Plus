@@ -103,7 +103,7 @@ public final class ZuiFolders {
     static int missing(Item folder) {
         int missing = 0;
         for (Item child : folder.children) {
-            if (!sFiled.containsKey(child.key())) {
+            if (!sStore.containsKey(child.key())) {
                 missing++;
             }
         }
@@ -140,8 +140,12 @@ public final class ZuiFolders {
         return mine;
     }
 
-    /** The drawer's own entries for the apps filed in folders, by our key, as last seen. */
-    static Map<String, Object> sFiled = new HashMap<>();
+    /**
+     * ZUI's entries for every app in its app store, by our key, as last seen. Every app, not only
+     * those filed in the drawer's folders: a folder pinned to the bar can hold apps the drawer no
+     * longer files, and an app dropped into a folder is shown by it before the drawer's next pass.
+     */
+    static Map<String, Object> sStore = new HashMap<>();
 
     static Field sViewType;
     static Field sItemInfo;
@@ -368,7 +372,7 @@ public final class ZuiFolders {
         Context ctx = AppCtx.get();
         int known = 0;
         for (Item child : folder.children) {
-            if (sFiled.containsKey(child.key())
+            if (sStore.containsKey(child.key())
                     || (ctx != null && NativeDrawerHooks.installed(ctx, child.key()))) {
                 known++;
             }
@@ -380,9 +384,9 @@ public final class ZuiFolders {
             }
             return;
         }
-        boolean broke = NativeDrawerHooks.rearrange("broke " + folder.label
-                + " - ZUI's folder of one app", (order, folders) ->
-                DrawerArrange.breakUp(order, folders, key));
+        boolean broke = NativeDrawerHooks.rearrange("broke " + folder.label + " ("
+                + NativeDrawerHooks.names(folder.children) + ") - ZUI's folder of one app",
+                (order, folders) -> DrawerArrange.breakUp(order, folders, key));
         if (broke) {
             ZuiFolderModel.closeOpenFolders();
         } else if (L.once("ZuiFolders.kept " + key)) {
@@ -1062,7 +1066,7 @@ public final class ZuiFolders {
     /** Our folder as ZUI's {@code FolderInfo}: its title and its apps, in our order. */
     static Object folderInfo(Context activity, Item folder) throws Exception {
         return folderInfo(activity, folder, ZuiFolderModel.idOf(folder),
-                child -> sFiled.get(child.key()), ZuiFolderModel.CHILDREN);
+                child -> sStore.get(child.key()), ZuiFolderModel.CHILDREN);
     }
 
     static Object folderInfo(Context activity, Item folder, int id,
@@ -1104,7 +1108,7 @@ public final class ZuiFolders {
     static List<Object> homeApps(Context activity, Item folder) {
         List<Object> apps = new java.util.ArrayList<>();
         for (Item child : folder.children) {
-            Object entry = sFiled.get(child.key());
+            Object entry = sStore.get(child.key());
             if (entry == null) {
                 continue;
             }

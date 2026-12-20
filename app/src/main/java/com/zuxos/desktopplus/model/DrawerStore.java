@@ -46,6 +46,8 @@ public final class DrawerStore {
     public static synchronized DrawerStore shared(Context ctx) {
         if (sShared == null) {
             sShared = new DrawerStore(ctx);
+            // Before any pass of this process changes it.
+            Storage.keepDaily(Storage.file(sShared.mCtx, Const.FILE_DRAWER));
             sShared.load();
         }
         return sShared;
@@ -164,9 +166,18 @@ public final class DrawerStore {
             // A file from an older build can hold each app of a folder several times, saved again
             // every time ZUI bound it: the copies go, and a folder they leave with one app gives
             // its place to it - kept, it showed one app and ZUI would not open it.
+            List<Item> before = new ArrayList<>(mFolders);
             int tidied = DrawerArrange.dedupe(mOrder, mFolders);
             if (tidied > 0) {
-                L.i("drawer: " + tidied + " repeated app(s) or one-app folder(s) tidied");
+                StringBuilder broken = new StringBuilder();
+                for (Item folder : before) {
+                    if (!mFolders.contains(folder)) {
+                        broken.append(broken.length() == 0 ? " - broken up: \"" : ", \"")
+                                .append(folder.label).append('"');
+                    }
+                }
+                L.i("drawer: " + tidied + " repeated app(s) or one-app folder(s) tidied"
+                        + broken);
                 save();
             }
         } catch (Throwable t) {

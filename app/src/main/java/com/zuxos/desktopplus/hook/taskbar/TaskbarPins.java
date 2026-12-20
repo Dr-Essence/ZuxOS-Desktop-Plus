@@ -6,6 +6,7 @@ import com.zuxos.desktopplus.core.Const;
 import com.zuxos.desktopplus.core.L;
 import com.zuxos.desktopplus.core.Storage;
 import com.zuxos.desktopplus.logic.PinList;
+import com.zuxos.desktopplus.model.DrawerStore;
 import com.zuxos.desktopplus.model.Item;
 
 import org.json.JSONArray;
@@ -43,6 +44,10 @@ public final class TaskbarPins {
         }
         try {
             File file = Storage.file(ctx, Const.FILE_TASKBAR_PINS);
+            if (sStamp == -1) {
+                // Before anything of this process changes it.
+                Storage.keepDaily(file);
+            }
             long stamp = file.lastModified();
             if (stamp == sStamp) {
                 return sPins;
@@ -53,6 +58,47 @@ public final class TaskbarPins {
             L.d("taskbar pins: could not be read (" + t + ")");
         }
         return sPins;
+    }
+
+    /**
+     * What the bar shows: a folder pinned from the drawer is the drawer's own folder while the
+     * drawer has it. The pin file keeps a copy of the folder as it was pinned; shown, that copy
+     * would drift from the drawer's folder, and an edit made through the bar would go to the copy
+     * while only the drawer is saved. The copy stands in only once the drawer's folder is gone.
+     */
+    static List<Item> shown(Context ctx) {
+        List<Item> pins = pins(ctx);
+        List<Item> out = null;
+        try {
+            List<Item> drawer = DrawerStore.shared(ctx).folders();
+            for (int i = 0; i < pins.size(); i++) {
+                Item pin = pins.get(i);
+                if (pin.type != Item.TYPE_FOLDER) {
+                    continue;
+                }
+                for (Item own : drawer) {
+                    if (own != pin && own.id.equals(pin.id)) {
+                        if (out == null) {
+                            out = new ArrayList<>(pins);
+                        }
+                        out.set(i, own);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            L.d("taskbar pins: the drawer's folders not read (" + t + ")");
+        }
+        return out != null ? out : pins;
+    }
+
+    /**
+     * The pin file as saved, not to be changed: a folder pinned from the drawer as it was when
+     * pinned, for the drawer's repair of the folders lost while apps on adopted storage loaded
+     * ({@code PinnedFolderRepair}).
+     */
+    public static List<Item> saved(Context ctx) {
+        return Collections.unmodifiableList(pins(ctx));
     }
 
     public static synchronized void pin(Context ctx, Item item, int at) {

@@ -1,5 +1,6 @@
 package com.zuxos.desktopplus.hook.drawer;
 
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.view.Display;
 import android.view.View;
@@ -9,9 +10,16 @@ import com.zuxos.desktopplus.core.Cfg;
 import com.zuxos.desktopplus.core.Health;
 import com.zuxos.desktopplus.core.L;
 import com.zuxos.desktopplus.core.Reflect;
+import com.zuxos.desktopplus.hook.Windows;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * The tablet taskbar drawer's app list ends at the bar instead of running on under its icons.
@@ -68,8 +76,117 @@ final class DrawerAboveBar {
             if (L.once("DrawerAboveBar")) {
                 L.i("drawer above bar: " + clipped + " list(s) clipped to the bar");
             }
+            // Once the sheet has slid in.
+            sheet.postDelayed(() -> trace(sheet, list), TRACE_DELAY_MS);
         } catch (Throwable t) {
             L.d("drawer above bar: not clipped (" + t + ")");
+        }
+    }
+
+    private static final long TRACE_DELAY_MS = 800;
+
+    /** The lists clipped as their drawer opened, told apart from any made after. */
+    private static final Set<View> CLIPPED =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    /**
+     * Read-only, once per orientation: what decides whether the list's rows stop at the bar.
+     * In portrait a whole row can show under the bar's icons, though ZUI pads the list's bottom
+     * by the bar's height and the list is clipped to its padding as the drawer opens. Each list's
+     * clip, padding and edge on screen, whether it is one clipped at the opening, the sheet, and
+     * the tablet bar's window and icon row.
+     */
+    private static void trace(View sheet, Class<?> list) {
+        try {
+            if (!sheet.isAttachedToWindow()) {
+                return;
+            }
+            int orientation = sheet.getResources().getConfiguration().orientation;
+            if (!L.once("DrawerAboveBar.trace " + orientation)) {
+                return;
+            }
+            StringBuilder out = new StringBuilder("drawer above bar: trace, ")
+                    .append(orientation == Configuration.ORIENTATION_PORTRAIT ? "portrait"
+                            : "landscape");
+            int[] at = new int[2];
+            List<View> lists = new ArrayList<>();
+            listsIn(sheet, list, lists);
+            for (View view : lists) {
+                ViewGroup group = (ViewGroup) view;
+                view.getLocationOnScreen(at);
+                out.append(" | list ").append(idOf(view))
+                        .append(CLIPPED.contains(view) ? ", clipped at the opening"
+                                : ", made since")
+                        .append(", shown ").append(view.isShown())
+                        .append(", clip ").append(group.getClipToPadding())
+                        .append(", padding bottom ").append(group.getPaddingBottom())
+                        .append(", top ").append(at[1])
+                        .append(", height ").append(view.getHeight())
+                        .append(", rows end ").append(at[1] + view.getHeight()
+                                - group.getPaddingBottom());
+            }
+            sheet.getLocationOnScreen(at);
+            out.append(" | sheet top ").append(at[1]).append(", height ")
+                    .append(sheet.getHeight()).append(", moved ").append(sheet.getTranslationY())
+                    .append(", window height ").append(sheet.getRootView().getHeight());
+            for (View root : Windows.roots()) {
+                if (root.getDisplay() == null
+                        || root.getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY
+                        || !root.getClass().getName().endsWith(".TaskbarDragLayer")) {
+                    continue;
+                }
+                root.getLocationOnScreen(at);
+                out.append(" | bar window top ").append(at[1]).append(", height ")
+                        .append(root.getHeight());
+                View icons = named(root, ".TaskbarView");
+                if (icons != null) {
+                    icons.getLocationOnScreen(at);
+                    out.append(", icon row top ").append(at[1]).append(", height ")
+                            .append(icons.getHeight());
+                }
+            }
+            L.i(out.toString());
+        } catch (Throwable t) {
+            L.d("drawer above bar: no trace (" + t + ")");
+        }
+    }
+
+    private static void listsIn(View view, Class<?> list, List<View> out) {
+        if (list.isInstance(view)) {
+            out.add(view);
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                listsIn(group.getChildAt(i), list, out);
+            }
+        }
+    }
+
+    /** The first view under {@code view} whose class name ends with {@code suffix}, or null. */
+    private static View named(View view, String suffix) {
+        if (view.getClass().getName().endsWith(suffix)) {
+            return view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = named(group.getChildAt(i), suffix);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String idOf(View view) {
+        try {
+            return view.getId() == View.NO_ID ? "(no id)"
+                    : view.getResources().getResourceEntryName(view.getId());
+        } catch (Throwable t) {
+            return "#" + Integer.toHexString(view.getId());
         }
     }
 
@@ -122,6 +239,7 @@ final class DrawerAboveBar {
     private static int clipIn(View view, Class<?> list) {
         if (list.isInstance(view)) {
             ((ViewGroup) view).setClipToPadding(true);
+            CLIPPED.add(view);
             return 1;
         }
         int clipped = 0;

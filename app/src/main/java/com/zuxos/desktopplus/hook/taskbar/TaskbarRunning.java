@@ -92,7 +92,7 @@ public final class TaskbarRunning {
         fastBar(dragLayer);
 
         boolean onlyOpen = Cfg.taskbarRunningOnly();
-        List<Item> pins = TaskbarPins.pins(dragLayer.getContext());
+        List<Item> pins = TaskbarPins.shown(dragLayer.getContext());
         if (!onlyOpen && pins.isEmpty() && !Cfg.runningMarks()) {
             restore(dragLayer);
             return;

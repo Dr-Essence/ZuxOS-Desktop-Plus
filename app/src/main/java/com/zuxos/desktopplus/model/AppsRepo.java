@@ -184,6 +184,26 @@ public final class AppsRepo {
         }
     }
 
+    /**
+     * Whether an app is installed on adopted storage
+     * ({@link ApplicationInfo#FLAG_EXTERNAL_STORAGE}), asked as {@link #goneForGood} asks: the
+     * system's package settings tell it while the app is still loading after a boot. False when
+     * it cannot be told.
+     */
+    public static boolean onAdoptedStorage(Context ctx, String pkg, UserHandle user) {
+        try {
+            LauncherApps apps = ctx.getSystemService(LauncherApps.class);
+            if (apps == null) {
+                return false;
+            }
+            ApplicationInfo info = apps.getApplicationInfo(pkg,
+                    PackageManager.MATCH_UNINSTALLED_PACKAGES, user);
+            return (info.flags & ApplicationInfo.FLAG_EXTERNAL_STORAGE) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public void stopWatching() {
         if (mCallback == null) {
             return;

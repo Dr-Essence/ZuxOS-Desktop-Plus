@@ -287,8 +287,11 @@ public final class NativeDrawerHooks {
             keep(appsList);
             DrawerStore store = store(ctx);
             Set<String> filed = store.keysInFolders();
-            Map<String, Object> inStore = storeAppsByKey(ctx, appsList, filed);
+            Map<String, Object> inStore = storeAppsByKey(ctx, appsList);
             if (inStore != null && forgetUninstalled(ctx, store, filed, inStore.keySet())) {
+                filed = store.keysInFolders();
+            }
+            if (PinnedFolderRepair.once(ctx, store)) {
                 filed = store.keysInFolders();
             }
             Set<String> hidden = store.hidden();
@@ -363,10 +366,37 @@ public final class NativeDrawerHooks {
         if (gone.isEmpty()) {
             return false;
         }
+        // Named before they go: a removal that should not have happened can then be undone.
+        StringBuilder named = new StringBuilder();
+        for (Item folder : store.folders()) {
+            for (Item child : folder.children) {
+                if (gone.contains(child.key())) {
+                    named.append(named.length() == 0 ? ": " : ", ").append(name(child))
+                            .append(" from \"").append(folder.label).append('"');
+                }
+            }
+        }
         int removed = DrawerArrange.forget(store.order(), store.folders(), gone);
         store.save();
-        L.i("native drawer: " + removed + " uninstalled app(s) taken out of the folders");
+        L.i("native drawer: " + removed + " uninstalled app(s) taken out of the folders" + named);
         return removed > 0;
+    }
+
+    /** Apps by name and package, for the log: {@code Name (package), ...}. */
+    static String names(List<Item> apps) {
+        StringBuilder out = new StringBuilder();
+        for (Item app : apps) {
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+            out.append(name(app));
+        }
+        return out.toString();
+    }
+
+    /** An app by name and package, for the log: {@code Name (package)}. */
+    private static String name(Item app) {
+        return (app.label != null ? app.label : app.pkg) + " (" + app.pkg + ")";
     }
 
     /**
@@ -380,13 +410,13 @@ public final class NativeDrawerHooks {
     }
 
     /**
-     * The installed apps filed in our folders, by key, from ZUI's own app store
-     * ({@code AllAppsStore.getApps()}): the list rewritten here has them taken out after its first
-     * pass, so it cannot be where ZUI's folders of them are made from: every folder would be
-     * empty. Null where the store is not found.
+     * Every app in ZUI's own app store ({@code AllAppsStore.getApps()}), by key: the list
+     * rewritten here has the filed apps taken out after its first pass, so it cannot be where
+     * ZUI's folders of them are made from - every folder would be empty. Every app, not only the
+     * filed ones: the bar's pinned folders and an app just dropped into a folder are made from
+     * it too. Null where the store is not found.
      */
-    private static Map<String, Object> storeAppsByKey(Context ctx, Object appsList,
-            Set<String> filed) {
+    private static Map<String, Object> storeAppsByKey(Context ctx, Object appsList) {
         try {
             Object store = null;
             for (Field f : Mirror.fields(appsList.getClass())) {
@@ -403,7 +433,7 @@ public final class NativeDrawerHooks {
             Map<String, Object> byKey = new HashMap<>();
             for (Object app : (Object[]) apps) {
                 String key = app == null ? null : keyOf(ctx, app);
-                if (key != null && filed.contains(key)) {
+                if (key != null) {
                     byKey.put(key, app);
                 }
             }
