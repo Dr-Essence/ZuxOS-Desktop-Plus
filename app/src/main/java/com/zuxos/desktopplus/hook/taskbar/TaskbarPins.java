@@ -95,7 +95,7 @@ public final class TaskbarPins {
     /**
      * The pin file as saved, not to be changed: a folder pinned from the drawer as it was when
      * pinned, for the drawer's repair of the folders lost while apps on adopted storage loaded
-     * ({@code PinnedFolderRepair}).
+     * ({@code FolderCopies}).
      */
     public static List<Item> saved(Context ctx) {
         return Collections.unmodifiableList(pins(ctx));

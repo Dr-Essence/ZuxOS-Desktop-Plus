@@ -11,6 +11,7 @@ import com.zuxos.desktopplus.core.Health;
 import com.zuxos.desktopplus.core.L;
 import com.zuxos.desktopplus.core.Reflect;
 import com.zuxos.desktopplus.hook.Windows;
+import com.zuxos.desktopplus.hook.taskbar.TaskbarTray;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -90,11 +91,13 @@ final class DrawerAboveBar {
             Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
     /**
-     * Read-only, once per orientation: what decides whether the list's rows stop at the bar.
-     * In portrait a whole row can show under the bar's icons, though ZUI pads the list's bottom
-     * by the bar's height and the list is clipped to its padding as the drawer opens. Each list's
+     * Read-only, at every opening: what decides whether the list's rows stop at the bar. In
+     * portrait a whole row can show under the bar's icons, though ZUI pads the list's bottom by
+     * the bar's height and the list is clipped to its padding as the drawer opens. Each list's
      * clip, padding and edge on screen, whether it is one clipped at the opening, the sheet, and
-     * the tablet bar's window and icon row.
+     * the tablet bar's drag layer - inside its window's root, which can wrap it - and icon row.
+     * Written once per orientation while the rows end at the bar, and once for each different
+     * way they do not.
      */
     private static void trace(View sheet, Class<?> list) {
         try {
@@ -102,18 +105,18 @@ final class DrawerAboveBar {
                 return;
             }
             int orientation = sheet.getResources().getConfiguration().orientation;
-            if (!L.once("DrawerAboveBar.trace " + orientation)) {
-                return;
-            }
             StringBuilder out = new StringBuilder("drawer above bar: trace, ")
                     .append(orientation == Configuration.ORIENTATION_PORTRAIT ? "portrait"
                             : "landscape");
             int[] at = new int[2];
             List<View> lists = new ArrayList<>();
             listsIn(sheet, list, lists);
+            int rowsEnd = -1;
+            boolean clipped = true;
             for (View view : lists) {
                 ViewGroup group = (ViewGroup) view;
                 view.getLocationOnScreen(at);
+                int end = at[1] + view.getHeight() - group.getPaddingBottom();
                 out.append(" | list ").append(idOf(view))
                         .append(CLIPPED.contains(view) ? ", clipped at the opening"
                                 : ", made since")
@@ -122,30 +125,48 @@ final class DrawerAboveBar {
                         .append(", padding bottom ").append(group.getPaddingBottom())
                         .append(", top ").append(at[1])
                         .append(", height ").append(view.getHeight())
-                        .append(", rows end ").append(at[1] + view.getHeight()
-                                - group.getPaddingBottom());
+                        .append(", rows end ").append(end);
+                if (view.isShown()) {
+                    rowsEnd = Math.max(rowsEnd, end);
+                    clipped &= group.getClipToPadding();
+                }
             }
             sheet.getLocationOnScreen(at);
             out.append(" | sheet top ").append(at[1]).append(", height ")
                     .append(sheet.getHeight()).append(", moved ").append(sheet.getTranslationY())
                     .append(", window height ").append(sheet.getRootView().getHeight());
+            int iconsTop = -1;
             for (View root : Windows.roots()) {
-                if (root.getDisplay() == null
+                ViewGroup bar = root.getDisplay() == null
                         || root.getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY
-                        || !root.getClass().getName().endsWith(".TaskbarDragLayer")) {
+                        ? null : TaskbarTray.dragLayerOf(root);
+                if (bar == null) {
                     continue;
                 }
-                root.getLocationOnScreen(at);
-                out.append(" | bar window top ").append(at[1]).append(", height ")
-                        .append(root.getHeight());
-                View icons = named(root, ".TaskbarView");
+                bar.getLocationOnScreen(at);
+                out.append(" | bar ").append(bar.getClass().getSimpleName())
+                        .append(root == bar ? "" : " in " + root.getClass().getSimpleName())
+                        .append(", top ").append(at[1]).append(", height ")
+                        .append(bar.getHeight()).append(", shown ").append(bar.isShown());
+                View icons = named(bar, ".TaskbarView");
                 if (icons != null) {
                     icons.getLocationOnScreen(at);
                     out.append(", icon row top ").append(at[1]).append(", height ")
-                            .append(icons.getHeight());
+                            .append(icons.getHeight()).append(", shown ")
+                            .append(icons.isShown());
+                    if (icons.isShown()) {
+                        iconsTop = iconsTop < 0 ? at[1] : Math.min(iconsTop, at[1]);
+                    }
                 }
             }
-            L.i(out.toString());
+            String state = !clipped ? "a list shown unclipped"
+                    : iconsTop < 0 ? "no icon row of the bar shown"
+                    : rowsEnd > iconsTop ? "rows end " + rowsEnd + ", under the icon row at "
+                            + iconsTop
+                    : "rows end at the bar";
+            if (L.once("DrawerAboveBar.trace " + orientation + " " + state)) {
+                L.i(out.append(" | ").append(state).toString());
+            }
         } catch (Throwable t) {
             L.d("drawer above bar: no trace (" + t + ")");
         }

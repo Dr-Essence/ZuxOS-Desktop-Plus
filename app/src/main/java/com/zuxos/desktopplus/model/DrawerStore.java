@@ -10,6 +10,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import com.zuxos.desktopplus.logic.DrawerArrange;
+import com.zuxos.desktopplus.logic.FolderMemory;
 import com.zuxos.desktopplus.logic.MovedEntry;
 
 import java.util.ArrayList;
@@ -31,6 +32,8 @@ public final class DrawerStore {
     private final List<String> mOrder = new ArrayList<>();
     private final List<Item> mFolders = new ArrayList<>();
     private final Set<String> mHidden = new HashSet<>();
+    /** The apps taken out of the folders, oldest first, until they come back. */
+    private final List<FolderMemory.Taken> mTaken = new ArrayList<>();
 
     private DrawerStore(Context ctx) {
         mCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
@@ -63,6 +66,11 @@ public final class DrawerStore {
 
     public Set<String> hidden() {
         return mHidden;
+    }
+
+    /** The apps taken out of the folders ({@link FolderMemory}), oldest first. */
+    public List<FolderMemory.Taken> taken() {
+        return mTaken;
     }
 
     public Item folderContaining(String key) {
@@ -133,6 +141,7 @@ public final class DrawerStore {
         mOrder.clear();
         mFolders.clear();
         mHidden.clear();
+        mTaken.clear();
         java.io.File file = Storage.file(mCtx, Const.FILE_DRAWER);
         String raw = Storage.read(file);
         if (raw == null) {
@@ -161,6 +170,16 @@ public final class DrawerStore {
             if (hidden != null) {
                 for (int i = 0; i < hidden.length(); i++) {
                     mHidden.add(hidden.getString(i));
+                }
+            }
+            JSONArray taken = root.optJSONArray("taken");
+            if (taken != null) {
+                for (int i = 0; i < taken.length(); i++) {
+                    try {
+                        mTaken.add(FolderMemory.Taken.fromJson(taken.getJSONObject(i)));
+                    } catch (Throwable bad) {
+                        L.w("drawer: taken app " + i + " unreadable, let go (" + bad + ")");
+                    }
                 }
             }
             // A file from an older build can hold each app of a folder several times, saved again
@@ -199,6 +218,11 @@ public final class DrawerStore {
             }
             root.put("folders", folders);
             root.put("hidden", new JSONArray(new ArrayList<>(mHidden)));
+            JSONArray taken = new JSONArray();
+            for (FolderMemory.Taken t : mTaken) {
+                taken.put(t.toJson());
+            }
+            root.put("taken", taken);
             Storage.writeAsync(Storage.file(mCtx, Const.FILE_DRAWER), root.toString(2));
         } catch (Throwable t) {
             L.e("could not save drawer state", t);

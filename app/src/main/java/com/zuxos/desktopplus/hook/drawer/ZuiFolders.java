@@ -22,6 +22,7 @@ import com.zuxos.desktopplus.hook.Detached;
 import com.zuxos.desktopplus.hook.IconPress;
 import com.zuxos.desktopplus.hook.Mirror;
 import com.zuxos.desktopplus.logic.DrawerArrange;
+import com.zuxos.desktopplus.model.AppsRepo;
 import com.zuxos.desktopplus.model.Item;
 
 import java.lang.reflect.Constructor;
@@ -1095,10 +1096,30 @@ public final class ZuiFolders {
             children.put(made, child);
         }
         if (rank == 0 && L.once("ZuiFolders.empty " + folder.id)) {
-            L.w("zui folders: folder " + folder.label + " - none of its "
-                    + folder.children.size() + " apps in ZUI's app store");
+            if (onAdoptedStorage(activity, folder)) {
+                L.i("zui folders: folder " + folder.label + " waits for the SD card's apps - its "
+                        + folder.children.size() + " are on adopted storage, still loading");
+            } else {
+                L.w("zui folders: folder " + folder.label + " - none of its "
+                        + folder.children.size() + " apps in ZUI's app store");
+            }
         }
         return rank == 0 ? null : info;
+    }
+
+    /**
+     * Whether every app of a folder is on adopted storage: ZUI's app store lists those seconds
+     * after the rest at a boot, so a folder of them is empty only until they load.
+     */
+    private static boolean onAdoptedStorage(Context ctx, Item folder) {
+        android.os.UserHandle me = android.os.Process.myUserHandle();
+        for (Item child : folder.children) {
+            if (child.type != Item.TYPE_APP || child.userSerial != 0
+                    || !AppsRepo.onAdoptedStorage(ctx, child.pkg, me)) {
+                return false;
+            }
+        }
+        return !folder.children.isEmpty();
     }
 
     /**

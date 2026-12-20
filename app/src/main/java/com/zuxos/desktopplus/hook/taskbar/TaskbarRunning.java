@@ -871,10 +871,10 @@ public final class TaskbarRunning {
             // bar's edge of the drag layer is still the bar.
             int height = reference != null && reference.getHeight() > 0
                     ? reference.getHeight() : ViewGroup.LayoutParams.WRAP_CONTENT;
-            int edge = leftEdge(dragLayer);
+            ViewGroup icons = iconRow(dragLayer);
+            int edge = leftEdge(dragLayer, icons);
             int horizontal;
             int left;
-            int right = rightGap(dragLayer, edge, reference);
             int width;
             if (edge >= 0) {
                 // Anchored at both ends - after the drawer button on the left, short of the tray
@@ -885,12 +885,17 @@ public final class TaskbarRunning {
                 left = edge;
                 width = ViewGroup.LayoutParams.MATCH_PARENT;
             } else {
-                // No icons to sit beside - a bar of navigation buttons only. Beside the tray is
-                // then the only place left that is not on top of something else.
+                // No icons to sit beside - ZUI's row hidden while its drawer is open, or a bar of
+                // navigation buttons only. Beside the tray is then the only place left that is
+                // not on top of something else, and a full row still stops short of the start
+                // button: from the bar's very start it ran back under it.
                 horizontal = Gravity.END;
-                left = 0;
+                left = clearOfStart(dragLayer, icons);
                 width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                STARTS_AFTER.put(dragLayer, left > 0 ? "the start button, beside the tray"
+                        : "nothing, beside the tray");
             }
+            int right = rightGap(dragLayer, edge, left, reference);
             boolean moved = TaskbarTray.onRow(lp, reference, height, horizontal);
             if (!moved && lp.leftMargin == left && lp.rightMargin == right && lp.width == width) {
                 // Nothing moved. This runs from a layout listener, and setting layout params
@@ -912,10 +917,10 @@ public final class TaskbarRunning {
      *
      * <p>With "Only open apps" on, the whole bar is ours: right after the drawer button, the way
      * Windows lines its taskbar up after Start. Otherwise just past the last icon the launcher
-     * is showing.
+     * is showing, or centred where none is - and in either case never before the start button's
+     * end ({@link #clearOfStart}): centred, a row wider than ZUI's cluster started under it.
      */
-    private static int leftEdge(ViewGroup dragLayer) {
-        ViewGroup icons = iconRow(dragLayer);
+    private static int leftEdge(ViewGroup dragLayer, ViewGroup icons) {
         if (icons == null || icons.getWidth() <= 0) {
             return -1;
         }
@@ -924,6 +929,7 @@ public final class TaskbarRunning {
             // row is showing: ZUI hides that row while its app drawer is open, and measuring from
             // it then is what sent the whole row off beside the tray.
             int start = TaskbarStart.rightEdge(dragLayer, icons);
+            STARTS_AFTER.put(dragLayer, "the start button");
             // A clear gap after the start button, so it reads as the button it is and not as the
             // first of the apps - and wide enough to hold or right-click for the taskbar's menu
             // when the row is full and there is no bare bar left anywhere else.
@@ -932,6 +938,7 @@ public final class TaskbarRunning {
         if (icons.getVisibility() != View.VISIBLE) {
             return -1;
         }
+        int clear = clearOfStart(dragLayer, icons);
         int edge = -1;
         for (int i = 0; i < icons.getChildCount(); i++) {
             View child = icons.getChildAt(i);
@@ -946,9 +953,32 @@ public final class TaskbarRunning {
             // rather than off beside the clock where it used to land.
             RunningRow row = rowIn(dragLayer);
             int width = row != null ? row.getWidth() : 0;
-            return Math.max(0, offsetIn(dragLayer, icons) + (icons.getWidth() - width) / 2);
+            return startAt(dragLayer, Math.max(0, offsetIn(dragLayer, icons)
+                    + (icons.getWidth() - width) / 2), "nothing, centred on the bar", clear);
         }
-        return edge + offsetIn(dragLayer, icons) + spacing(icons);
+        return startAt(dragLayer, edge + offsetIn(dragLayer, icons) + spacing(icons),
+                "ZUI's last icon", clear);
+    }
+
+    /** {@code at}, or {@code clear} past the start button where that is further on. */
+    private static int startAt(ViewGroup dragLayer, int at, String after, int clear) {
+        boolean button = clear > at;
+        STARTS_AFTER.put(dragLayer, button ? "the start button" : after);
+        return button ? clear : at;
+    }
+
+    /**
+     * The first place on the bar clear of the start button - and of the search pill or the
+     * monitor's keys beside it ({@link TaskbarStart#rightEdge}) - with the bare stretch "Only
+     * open apps" leaves after it. 0 where nothing ends on the bar's left half: the tablet's
+     * navigation keys, at its right end, are no start button to keep clear of.
+     */
+    private static int clearOfStart(ViewGroup dragLayer, ViewGroup icons) {
+        int start = TaskbarStart.rightEdge(dragLayer, icons);
+        if (start <= 0 || start > dragLayer.getWidth() / 2) {
+            return 0;
+        }
+        return start + Ui.dp(dragLayer.getContext(), BARE_DP);
     }
 
     /**
@@ -957,11 +987,14 @@ public final class TaskbarRunning {
      */
     private static final int BARE_DP = 40;
 
-    /** What last ended each bar's row, as written to the log. */
+    /** What each bar's row last started after, as written to the log. */
+    private static final Map<ViewGroup, String> STARTS_AFTER = new java.util.WeakHashMap<>();
+
+    /** What last started and ended each bar's row, as written to the log. */
     private static final Map<ViewGroup, String> LIMITED_BY = new java.util.WeakHashMap<>();
 
-    /** What ended this bar's row last time it was placed, for the probe. */
-    public static String endsAt(ViewGroup dragLayer) {
+    /** What started and ended this bar's row last time it was placed, for the probe. */
+    public static String limits(ViewGroup dragLayer) {
         String said = LIMITED_BY.get(dragLayer);
         return said != null ? said : "not placed yet";
     }
@@ -982,9 +1015,9 @@ public final class TaskbarRunning {
      * pill and the button at the far end of the tablet's desktop-mode bar - and a stretch of bare
      * bar more, so neither the last icon nor its fading edge touches it and the bar can still be
      * held there. Stopping at our tray alone ran the row under ZUI's search pill on the tablet,
-     * which has no tray.
+     * which has no tray. {@code left} is where the row may start, for the log.
      */
-    private static int rightGap(ViewGroup dragLayer, int start, View reference) {
+    private static int rightGap(ViewGroup dragLayer, int start, int left, View reference) {
         int margin = Ui.dp(dragLayer.getContext(), BARE_DP);
         int width = dragLayer.getWidth();
         if (width <= 0) {
@@ -1021,13 +1054,15 @@ public final class TaskbarRunning {
                 by = describe(which[0]);
             }
         }
-        // What ends the row, each time that changes: the bar in portrait was cut short by something
-        // of ZUI's that no probe has shown yet. Which view and how wide the bar is, not where: ZUI
-        // slides its keys across the bar, and every frame of that would be a line.
-        String said = by + " (bar " + width + " wide)";
+        // What starts and ends the row, each time either changes: the bar in portrait was cut
+        // short by something of ZUI's that no probe has shown yet, and a row started under the
+        // start button showed only as its end. Which views and how wide the bar is, not where:
+        // ZUI slides its keys across the bar, and every frame of that would be a line.
+        String said = "starts after " + STARTS_AFTER.getOrDefault(dragLayer, "?")
+                + ", ends at " + by + " (bar " + width + " wide)";
         if (!said.equals(LIMITED_BY.put(dragLayer, said))) {
             L.i("taskbar running: display " + TaskbarTray.displayIdOf(dragLayer)
-                    + " row ends at " + said + ", x " + limit);
+                    + " row " + said + ", x " + left + " to " + limit);
         }
         return Math.max(0, width - limit) + margin;
     }

@@ -29,6 +29,8 @@ import com.zuxos.desktopplus.hook.taskbar.TaskbarApps;
 import com.zuxos.desktopplus.hook.taskbar.TaskbarBridge;
 import com.zuxos.desktopplus.hook.taskbar.TaskbarMenu;
 import com.zuxos.desktopplus.logic.DrawerArrange;
+import com.zuxos.desktopplus.logic.FolderMemory;
+import com.zuxos.desktopplus.logic.FolderRepair;
 import com.zuxos.desktopplus.model.AppsRepo;
 import com.zuxos.desktopplus.model.DrawerStore;
 import com.zuxos.desktopplus.model.Item;
@@ -291,8 +293,11 @@ public final class NativeDrawerHooks {
             if (inStore != null && forgetUninstalled(ctx, store, filed, inStore.keySet())) {
                 filed = store.keysInFolders();
             }
-            if (PinnedFolderRepair.once(ctx, store)) {
+            if (inStore != null && putBack(store, inStore.keySet())) {
                 filed = store.keysInFolders();
+            }
+            if (inStore != null) {
+                FolderCopies.once(ctx, store, inStore);
             }
             Set<String> hidden = store.hidden();
             if (filed.isEmpty() && hidden.isEmpty() && store.order().isEmpty()
@@ -353,7 +358,8 @@ public final class NativeDrawerHooks {
      * apps than it held - one, which ZUI will not open, or none, an empty cell. Only apps of the
      * tablet's own user that ZUI's app store does not have are asked about, and only ZUX Home's
      * own word that the app is uninstalled counts ({@link #installed}): one missing for a moment -
-     * on adopted storage still loading after a boot - stays.
+     * on adopted storage still loading after a boot - stays. Each is remembered with its folder
+     * ({@link FolderMemory}), to go back into it if it comes back.
      */
     private static boolean forgetUninstalled(Context ctx, DrawerStore store, Set<String> filed,
             Set<String> inStore) {
@@ -376,20 +382,69 @@ public final class NativeDrawerHooks {
                 }
             }
         }
+        long now = System.currentTimeMillis();
+        store.taken().addAll(FolderMemory.taking(store.folders(), gone, now));
+        FolderMemory.trim(store.taken(), now);
         int removed = DrawerArrange.forget(store.order(), store.folders(), gone);
         store.save();
         L.i("native drawer: " + removed + " uninstalled app(s) taken out of the folders" + named);
         return removed > 0;
     }
 
-    /** Apps by name and package, for the log: {@code Name (package), ...}. */
+    /**
+     * The apps taken out of our folders that ZUI's app store lists again, back into them
+     * ({@link FolderMemory#back}): an app taken by mistake, or uninstalled and installed again,
+     * is where it was. Records past their time are let go. Whether the folders changed.
+     */
+    private static boolean putBack(DrawerStore store, Set<String> inStore) {
+        List<FolderMemory.Taken> taken = store.taken();
+        if (taken.isEmpty()) {
+            return false;
+        }
+        int before = taken.size();
+        FolderMemory.trim(taken, System.currentTimeMillis());
+        List<FolderRepair.Done> back = FolderMemory.back(store.order(), store.folders(),
+                store.hidden(), taken, inStore::contains);
+        for (FolderRepair.Done folder : back) {
+            L.i("native drawer: " + (folder.remade ? "made again " : "put back into ") + "\""
+                    + folder.folder.label + "\" - " + names(folder.apps));
+        }
+        if (back.isEmpty() && taken.size() == before) {
+            return false;
+        }
+        store.save();
+        if (!back.isEmpty()) {
+            ZuiFolderCells.barsAgain();
+        }
+        return !back.isEmpty();
+    }
+
+    /**
+     * Apps by name and package, for the log: {@code Name (package), ...}. Apps of one package -
+     * one app with two launcher entries, often of the same name - are told apart by their
+     * activity: {@code Name (package/.Activity)}.
+     */
     static String names(List<Item> apps) {
+        Set<String> seen = new HashSet<>();
+        Set<String> shared = new HashSet<>();
+        for (Item app : apps) {
+            if (app.pkg != null && !seen.add(app.pkg)) {
+                shared.add(app.pkg);
+            }
+        }
         StringBuilder out = new StringBuilder();
         for (Item app : apps) {
             if (out.length() > 0) {
                 out.append(", ");
             }
-            out.append(name(app));
+            if (shared.contains(app.pkg) && app.cls != null) {
+                String cls = app.cls.startsWith(app.pkg + ".")
+                        ? app.cls.substring(app.pkg.length()) : app.cls;
+                out.append(app.label != null ? app.label : app.pkg).append(" (").append(app.pkg)
+                        .append('/').append(cls).append(')');
+            } else {
+                out.append(name(app));
+            }
         }
         return out.toString();
     }
@@ -1201,7 +1256,7 @@ public final class NativeDrawerHooks {
         return component.getClassName().substring(FOLDER_PREFIX.length());
     }
 
-    private static String titleOf(Object entry) {
+    static String titleOf(Object entry) {
         if (sShape == null || sShape.title == null) {
             return "";
         }

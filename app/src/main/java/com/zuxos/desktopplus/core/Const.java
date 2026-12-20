@@ -241,8 +241,8 @@ public final class Const {
     /** Apps pinned to the taskbar by this module - never the launcher's own hotseat. */
     public static final String FILE_TASKBAR_PINS = "taskbar.json";
     public static final String FILE_PROBE = "probe.txt";
-    /** There once the drawer's folders were put back from the bar's copies of them. */
-    public static final String FILE_FOLDER_REPAIR = "folder-repair.done";
+    /** There once the drawer's folders were put back from every copy of them. */
+    public static final String FILE_FOLDER_COPIES = "folder-copies.done";
 
     /** AppWidgetHost id owned by this module. Deliberately far away from launcher host ids. */
     public static final int WIDGET_HOST_ID = 0x5A78;

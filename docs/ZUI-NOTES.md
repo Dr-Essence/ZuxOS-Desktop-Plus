@@ -1580,6 +1580,32 @@ device.
   (`NativeDrawerHooks.installed`, `ZuiFolders.breakUp`) and the monitor's widgets
   (`WidgetHostCtl.providerGone`); a disabled app stays, as it always has here.
 
+## ZUX Home's databases, and where the drawer's folders are kept (read 2026-12-20)
+
+- **One file per grid.** Each grid's home screen is its own file in ZUX Home's database folder
+  (`launcher.db`, `launcher_5_by_8.db` ... `launcher_8_by_3.db`, `launcher_2layer.db`;
+  `DeviceGridState.getDbFile()`), and `ModelDbController.migrateGridIfNeeded` moves to the target
+  grid's file. ZUI opens another grid's file directly to copy its dock
+  (`ModelDbController.copyHotseatData`: `SQLiteDatabase.openDatabase(getDatabasePath(name).getPath(),
+  null, 0)`).
+- **The rows** (table `favorites`): a folder is `itemType` 2 with its `title`; its apps are
+  `itemType` 0 with `container` = the folder's `_id`, in `rank` order; `intent` is the launch
+  intent (`Intent.parseUri`), `profileId` the user's serial number (a restored backup's 0 becomes
+  the owner's serial). The home screen is container -100, the dock -101.
+  `ModelDbController.deleteEmptyFolders` deletes folders with nothing in them
+  (`itemType = 2 AND _id NOT IN (SELECT container FROM favorites)`).
+- **No history of folders.** The `folderhistory` table of older versions is only dropped
+  (`DatabaseHelper`'s upgrades); `foldertitles` holds the translated titles of ZUI's preset
+  folders. Nothing in ZUX Home keeps what a folder held before.
+- **Its backup** (`res/xml/backupscheme.xml`) takes these databases, its two preference files and
+  `downgrade_schema.json`; no other file of ZUX Home's files folder, so none of the module's.
+- **The drawer's folders are the module's alone:** `drawer.json` (`DrawerStore`), kept out of
+  ZUX Home's database by `ZuiFolderWrites`. A copy of one exists only where the owner put it: a
+  pin on the bar (`taskbar.json`, the folder as it was pinned), a folder dragged to a home screen
+  (ZUI's rows in that grid's file), our desktops' files. `FolderCopies` reads them all once,
+  read-only (`OPEN_READONLY`, `NO_LOCALIZED_COLLATORS`, and an error handler that leaves a
+  damaged file as it is: Android's default one deletes it).
+
 ## Still to read
 
 - SystemUI's window menus (#10).
